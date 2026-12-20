@@ -1,0 +1,107 @@
+diff --color -ruN a/build.rs b/build.rs
+--- a/build.rs	2006-07-24 08:21:28.000000000 +0700
++++ b/build.rs	2026-12-20 10:04:01.757294993 +0700
+@@ -195,6 +195,12 @@
+         arch: ARM,
+         perlasm_format: "linux32",
+     },
++    // BB10.3.3 (QNX 6.6, armv7-unknown-nto-bb10): ELF, ARM EABI, GNU as syntax.
++    AsmTarget {
++        oss: &["nto"],
++        arch: ARM,
++        perlasm_format: "linux32",
++    },
+     AsmTarget {
+         oss: APPLE_ABI,
+         arch: AARCH64,
+diff --color -ruN a/src/cpu/arm/nto.rs b/src/cpu/arm/nto.rs
+--- a/src/cpu/arm/nto.rs	1970-01-01 08:00:00.000000000 +0800
++++ b/src/cpu/arm/nto.rs	2026-12-20 10:15:21.037960225 +0700
+@@ -0,0 +1,62 @@
++// BB10.3.3 (QNX 6.6, armv7-unknown-nto-bb10): NEON detection from the system page.
++//
++// QNX has no getauxval. The kernel describes each CPU in the syspage `cpuinfo`
++// section; `ARM_CPU_FLAG_NEON` is set when the core has NEON (Q10: Krait, both
++// cores). Layout from <sys/syspage.h> (QNX 6.6), checked with a probe built by bb10-cc:
++//   struct syspage_entry: u16 num_cpu at +6; syspage_entry_info cpuinfo
++//     { u16 entry_off; u16 entry_size } at +24
++//   struct cpuinfo_entry: 32 bytes, u32 flags at +8
++// NEON is reported only if every CPU has it, because threads migrate between cores.
++// Set RING_BB10_NEON=0 in the environment to force the non-NEON code paths.
++
++use super::Neon;
++
++pub const FORCE_DYNAMIC_DETECTION: u32 = 0;
++
++const SYSPAGE_NUM_CPU: usize = 6;
++const SYSPAGE_CPUINFO_OFF: usize = 24;
++const CPUINFO_ENTRY_SIZE: usize = 32;
++const CPUINFO_FLAGS: usize = 8;
++const ARM_CPU_FLAG_NEON: u32 = 0x0040;
++
++extern "C" {
++    static _syspage_ptr: *const u8;
++    fn getenv(name: *const core::ffi::c_char) -> *const core::ffi::c_char;
++}
++
++pub fn detect_features() -> u32 {
++    // SAFETY: getenv with a NUL-terminated name; the result is only read.
++    let off = unsafe { getenv(b"RING_BB10_NEON\0".as_ptr().cast()) };
++    if !off.is_null() && unsafe { *off } as u8 == b'0' {
++        return 0;
++    }
++    if neon_on_all_cpus() {
++        Neon::mask()
++    } else {
++        0
++    }
++}
++
++fn neon_on_all_cpus() -> bool {
++    // SAFETY: libc exports `_syspage_ptr`; the kernel maps the system page read-only
++    // into every process for its lifetime. Offsets are those of the QNX 6.6 headers.
++    unsafe {
++        let sp = _syspage_ptr;
++        if sp.is_null() {
++            return false;
++        }
++        let num_cpu = usize::from(sp.add(SYSPAGE_NUM_CPU).cast::<u16>().read_unaligned());
++        let entry_off = usize::from(sp.add(SYSPAGE_CPUINFO_OFF).cast::<u16>().read_unaligned());
++        let entry_size = usize::from(sp.add(SYSPAGE_CPUINFO_OFF + 2).cast::<u16>().read_unaligned());
++        if num_cpu == 0 || entry_off == 0 || entry_size < num_cpu * CPUINFO_ENTRY_SIZE {
++            return false;
++        }
++        (0..num_cpu).all(|i| {
++            let flags = sp
++                .add(entry_off + i * CPUINFO_ENTRY_SIZE + CPUINFO_FLAGS)
++                .cast::<u32>()
++                .read_unaligned();
++            flags & ARM_CPU_FLAG_NEON != 0
++        })
++    }
++}
+diff --color -ruN a/src/cpu/arm.rs b/src/cpu/arm.rs
+--- a/src/cpu/arm.rs	2006-07-24 08:21:28.000000000 +0700
++++ b/src/cpu/arm.rs	2026-12-20 10:15:21.063736590 +0700
+@@ -52,6 +52,9 @@
+     } else if #[cfg(any(target_os = "android", target_os = "linux"))] {
+         mod linux;
+         use linux as detect;
++    } else if #[cfg(all(target_arch = "arm", target_endian = "little", target_os = "nto", target_env = "nto66bb"))] {
++        mod nto;
++        use nto as detect;
+     } else if #[cfg(all(all(target_arch = "aarch64", target_endian = "little"), target_os = "windows"))] {
+         mod windows;
+         use windows as detect;
+diff --color -ruN a/src/rand.rs b/src/rand.rs
+--- a/src/rand.rs	2006-07-24 08:21:28.000000000 +0700
++++ b/src/rand.rs	2026-12-20 10:03:27.576641366 +0700
+@@ -136,6 +136,8 @@
+     target_os = "illumos",
+     target_os = "linux",
+     target_os = "netbsd",
++    // BB10.3.3 (QNX 6.6): getrandom 0.2 reads /dev/urandom.
++    all(target_os = "nto", target_env = "nto66bb"),
+     target_os = "openbsd",
+     target_os = "redox",
+     target_os = "solaris",

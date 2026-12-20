@@ -1,0 +1,46 @@
+diff --color -ruN a/src/sys/unix/net.rs b/src/sys/unix/net.rs
+--- a/src/sys/unix/net.rs	2006-07-24 08:21:28.000000000 +0700
++++ b/src/sys/unix/net.rs	2026-12-20 09:45:16.548405027 +0700
+@@ -32,7 +32,7 @@
+     // `SOCK_CLOEXEC` neither exists nor is relevant:
+     #[cfg(target_os = "wasi")]
+     let socket_type = socket_type | libc::SOCK_NONBLOCK;
+-    #[cfg(any(target_os = "nto", target_os = "qnx"))]
++    #[cfg(any(all(target_os = "nto", not(target_env = "nto66bb")), target_os = "qnx"))]
+     let socket_type = socket_type | libc::SOCK_CLOEXEC;
+ 
+     let socket = syscall!(socket(domain, socket_type, 0))?;
+@@ -75,10 +75,11 @@
+             let _ = syscall!(close(socket));
+             return Err(err);
+         }
++        // BB10.3.3 (`nto66bb`) has no SOCK_CLOEXEC, so it sets FD_CLOEXEC here.
+         #[cfg(not(any(
+             target_os = "espidf",
+             target_os = "vita",
+-            target_os = "nto",
++            all(target_os = "nto", not(target_env = "nto66bb")),
+             target_os = "qnx"
+         )))]
+         if let Err(err) = syscall!(fcntl(socket, libc::F_SETFD, libc::FD_CLOEXEC)) {
+diff --color -ruN a/src/sys/unix/uds/mod.rs b/src/sys/unix/uds/mod.rs
+--- a/src/sys/unix/uds/mod.rs	2006-07-24 08:21:28.000000000 +0700
++++ b/src/sys/unix/uds/mod.rs	2026-12-20 09:45:16.548616888 +0700
+@@ -144,7 +144,7 @@
+         #[cfg(not(any(
+             target_os = "espidf",
+             target_os = "vita",
+-            target_os = "nto",
++            all(target_os = "nto", not(target_env = "nto66bb")),
+             target_os = "qnx"
+         )))]
+         syscall!(fcntl(fds[0], libc::F_SETFD, libc::FD_CLOEXEC))?;
+@@ -152,7 +152,7 @@
+         #[cfg(not(any(
+             target_os = "espidf",
+             target_os = "vita",
+-            target_os = "nto",
++            all(target_os = "nto", not(target_env = "nto66bb")),
+             target_os = "qnx"
+         )))]
+         syscall!(fcntl(fds[1], libc::F_SETFD, libc::FD_CLOEXEC))?;

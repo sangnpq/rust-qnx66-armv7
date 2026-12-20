@@ -1,0 +1,9 @@
+[package]
+name = "hello-std"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[[bin]]
+name = "hello-std"
+path = "src/main.rs"

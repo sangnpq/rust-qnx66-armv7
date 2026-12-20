@@ -1,0 +1,322 @@
+diff -ruN a/library/backtrace/src/backtrace/libunwind.rs b/library/backtrace/src/backtrace/libunwind.rs
+--- a/library/backtrace/src/backtrace/libunwind.rs
++++ b/library/backtrace/src/backtrace/libunwind.rs
+@@ -187,6 +187,7 @@
+             not(all(target_os = "rtems", target_arch = "arm")),
+             not(all(target_os = "vita", target_arch = "arm")),
+             not(all(target_os = "nuttx", target_arch = "arm")),
++            not(all(target_os = "nto", target_arch = "arm")),
+         ))] {
+             unsafe extern "C" {
+                 pub fn _Unwind_GetIP(ctx: *mut _Unwind_Context) -> libc::uintptr_t;
+diff -ruN a/library/std/src/os/fd/owned.rs b/library/std/src/os/fd/owned.rs
+--- a/library/std/src/os/fd/owned.rs
++++ b/library/std/src/os/fd/owned.rs
+@@ -143,7 +143,11 @@
+                 // We want to atomically duplicate this file descriptor and set the
+                 // CLOEXEC flag, and currently that's done via F_DUPFD_CLOEXEC. This
+                 // is a POSIX flag that was added to Linux in 2.6.24.
+-                #[cfg(not(any(target_os = "espidf", target_os = "vita")))]
++                #[cfg(not(any(
++                    target_os = "espidf",
++                    target_os = "vita",
++                    target_env = "nto66bb"
++                )))]
+                 let cmd = libc::F_DUPFD_CLOEXEC;
+ 
+                 // For ESP-IDF, F_DUPFD is used instead, because the CLOEXEC semantics
+@@ -153,9 +157,16 @@
+                 #[cfg(any(target_os = "espidf", target_os = "vita"))]
+                 let cmd = libc::F_DUPFD;
+ 
++                // BB10.3.3 has no F_DUPFD_CLOEXEC: duplicate, then set FD_CLOEXEC below.
++                #[cfg(target_env = "nto66bb")]
++                let cmd = libc::F_DUPFD;
++
+                 // Avoid using file descriptors below 3 as they are used for stdio
+                 let fd = cvt(unsafe { libc::fcntl(self.as_raw_fd(), cmd, 3) })?;
+-                Ok(unsafe { OwnedFd::from_raw_fd(fd) })
++                let fd = unsafe { OwnedFd::from_raw_fd(fd) };
++                #[cfg(target_env = "nto66bb")]
++                cvt(unsafe { libc::fcntl(fd.as_raw_fd(), libc::F_SETFD, libc::FD_CLOEXEC) })?;
++                Ok(fd)
+             }
+             doc => loop {},
+         }
+diff -ruN a/library/std/src/os/nto/fs.rs b/library/std/src/os/nto/fs.rs
+--- a/library/std/src/os/nto/fs.rs
++++ b/library/std/src/os/nto/fs.rs
+@@ -66,22 +66,64 @@
+         self.as_inner().as_inner().st_size as u64
+     }
+     fn st_atime(&self) -> i64 {
+-        self.as_inner().as_inner().st_atim.tv_sec as i64
++        #[cfg(target_env = "nto66bb")]
++        {
++            self.as_inner().as_inner().st_atime as i64
++        }
++        #[cfg(not(target_env = "nto66bb"))]
++        {
++            self.as_inner().as_inner().st_atim.tv_sec as i64
++        }
+     }
+     fn st_atime_nsec(&self) -> i64 {
+-        self.as_inner().as_inner().st_atim.tv_nsec as i64
++        #[cfg(target_env = "nto66bb")]
++        {
++            0
++        }
++        #[cfg(not(target_env = "nto66bb"))]
++        {
++            self.as_inner().as_inner().st_atim.tv_nsec as i64
++        }
+     }
+     fn st_mtime(&self) -> i64 {
+-        self.as_inner().as_inner().st_mtim.tv_sec as i64
++        #[cfg(target_env = "nto66bb")]
++        {
++            self.as_inner().as_inner().st_mtime as i64
++        }
++        #[cfg(not(target_env = "nto66bb"))]
++        {
++            self.as_inner().as_inner().st_mtim.tv_sec as i64
++        }
+     }
+     fn st_mtime_nsec(&self) -> i64 {
+-        self.as_inner().as_inner().st_mtim.tv_nsec as i64
++        #[cfg(target_env = "nto66bb")]
++        {
++            0
++        }
++        #[cfg(not(target_env = "nto66bb"))]
++        {
++            self.as_inner().as_inner().st_mtim.tv_nsec as i64
++        }
+     }
+     fn st_ctime(&self) -> i64 {
+-        self.as_inner().as_inner().st_ctim.tv_sec as i64
++        #[cfg(target_env = "nto66bb")]
++        {
++            self.as_inner().as_inner().st_ctime as i64
++        }
++        #[cfg(not(target_env = "nto66bb"))]
++        {
++            self.as_inner().as_inner().st_ctim.tv_sec as i64
++        }
+     }
+     fn st_ctime_nsec(&self) -> i64 {
+-        self.as_inner().as_inner().st_ctim.tv_nsec as i64
++        #[cfg(target_env = "nto66bb")]
++        {
++            0
++        }
++        #[cfg(not(target_env = "nto66bb"))]
++        {
++            self.as_inner().as_inner().st_ctim.tv_nsec as i64
++        }
+     }
+     fn st_blksize(&self) -> u64 {
+         self.as_inner().as_inner().st_blksize as u64
+diff -ruN a/library/std/src/sys/fs/unix.rs b/library/std/src/sys/fs/unix.rs
+--- a/library/std/src/sys/fs/unix.rs
++++ b/library/std/src/sys/fs/unix.rs
+@@ -693,12 +693,15 @@
+     }
+ }
+ 
+-#[cfg(any(
+-    target_os = "nto",
+-    target_os = "qnx",
+-    target_os = "wasi",
+-    target_os = "web",
+-    target_os = "l4re"
++#[cfg(all(
++    any(
++        target_os = "nto",
++        target_os = "qnx",
++        target_os = "wasi",
++        target_os = "web",
++        target_os = "l4re"
++    ),
++    not(target_env = "nto66bb")
+ ))]
+ impl FileAttr {
+     pub fn modified(&self) -> io::Result<SystemTime> {
+@@ -714,6 +717,22 @@
+     }
+ }
+ 
++// BB10.3.3 `struct stat` stores `st_mtime` / `st_atime` / `st_ctime`, not `st_mtim`.
++#[cfg(target_env = "nto66bb")]
++impl FileAttr {
++    pub fn modified(&self) -> io::Result<SystemTime> {
++        SystemTime::new(self.stat.st_mtime as i64, 0)
++    }
++
++    pub fn accessed(&self) -> io::Result<SystemTime> {
++        SystemTime::new(self.stat.st_atime as i64, 0)
++    }
++
++    pub fn created(&self) -> io::Result<SystemTime> {
++        SystemTime::new(self.stat.st_ctime as i64, 0)
++    }
++}
++
+ impl AsInner<stat64> for FileAttr {
+     #[inline]
+     fn as_inner(&self) -> &stat64 {
+@@ -1619,6 +1638,30 @@
+ 
+     pub fn set_times(&self, times: FileTimes) -> io::Result<()> {
+         cfg_select! {
++            target_env = "nto66bb" => {
++                // BB10.3.3 has no `futimens`. Resolve the fd to its path with `iofdinfo`,
++                // then set the times with `utimes`.
++                let mut st: stat64 = unsafe { mem::zeroed() };
++                cvt(unsafe { fstat64(self.as_raw_fd(), &mut st) })?;
++                let mut path = [0 as libc::c_char; libc::PATH_MAX as usize];
++                let len = cvt(unsafe {
++                    libc::iofdinfo(
++                        self.as_raw_fd(),
++                        0,
++                        crate::ptr::null_mut(),
++                        path.as_mut_ptr(),
++                        path.len() as c_int,
++                    )
++                })?;
++                if len as usize >= path.len() {
++                    return Err(io::const_error!(
++                        io::ErrorKind::InvalidFilename,
++                        "file path too long to set file times",
++                    ));
++                }
++                let p = unsafe { CStr::from_ptr(path.as_ptr()) };
++                bb10_utimes(p, times, &st)
++            }
+             any(
+                 target_os = "redox",
+                 target_os = "espidf",
+@@ -1733,6 +1776,29 @@
+     }
+ }
+ 
++// BB10.3.3 libc.so.3 has no `futimens` / `utimensat`. `utimes` takes a path, has
++// microsecond precision and always sets both times, so an omitted time keeps its
++// current value from `st`.
++#[cfg(target_env = "nto66bb")]
++fn bb10_utimes(p: &CStr, times: FileTimes, st: &stat64) -> io::Result<()> {
++    if times.accessed.is_none() && times.modified.is_none() {
++        return Ok(());
++    }
++    let to_timeval = |time: Option<SystemTime>, current: libc::time_t| {
++        if time.is_none() {
++            return Ok(libc::timeval { tv_sec: current, tv_usec: 0 });
++        }
++        let ts = file_time_to_timespec(time)?;
++        Ok::<_, io::Error>(libc::timeval {
++            tv_sec: ts.tv_sec,
++            tv_usec: (ts.tv_nsec / 1000) as libc::suseconds_t,
++        })
++    };
++    let tv = [to_timeval(times.accessed, st.st_atime)?, to_timeval(times.modified, st.st_mtime)?];
++    cvt(unsafe { libc::utimes(p.as_ptr(), tv.as_ptr()) })?;
++    Ok(())
++}
++
+ #[cfg(target_vendor = "apple")]
+ struct TimesAttrlist {
+     buf: [mem::MaybeUninit<libc::timespec>; 3],
+@@ -2036,16 +2102,20 @@
+ 
+     // These platforms support `fchmodat`, so utilize this syscall over `open` + `fchmod`.
+     // We can *not* use this on Android due to <https://github.com/android/ndk/issues/1258>.
+-    #[cfg(any(
+-        target_os = "linux",
+-        target_os = "macos",
+-        target_os = "freebsd",
+-        target_os = "openbsd",
+-        target_os = "netbsd",
+-        target_os = "dragonfly",
+-        target_os = "nto",
+-        target_os = "qnx",
+-        target_os = "nuttx",
++    // BB10.3.3 libc.so.3 has no `fchmodat`; it uses the `open` + `fchmod` fallback.
++    #[cfg(all(
++        any(
++            target_os = "linux",
++            target_os = "macos",
++            target_os = "freebsd",
++            target_os = "openbsd",
++            target_os = "netbsd",
++            target_os = "dragonfly",
++            target_os = "nto",
++            target_os = "qnx",
++            target_os = "nuttx",
++        ),
++        not(target_env = "nto66bb")
+     ))]
+     {
+         res = cvt_r(|| unsafe {
+@@ -2138,6 +2208,8 @@
+             target_os = "vita",
+             target_os = "l4re",
+             target_env = "nto70",
++            // BB10.3.3 has `link`, not `linkat`.
++            target_env = "nto66bb",
+         ) => {
+             cvt(unsafe { libc::link(original.as_ptr(), link.as_ptr()) })?;
+         }
+@@ -2228,6 +2300,18 @@
+             let _ = (p, times, follow_symlinks);
+             Err(io::const_error!(io::ErrorKind::Unsupported, "setting file times not supported"))
+         }
++        target_env = "nto66bb" => {
++            // BB10.3.3 has no `utimensat` and no `lutimes`: follow symlinks with `utimes`.
++            if !follow_symlinks {
++                return Err(io::const_error!(
++                    io::ErrorKind::Unsupported,
++                    "setting file times without following symlinks not supported",
++                ));
++            }
++            let mut st: stat64 = unsafe { mem::zeroed() };
++            cvt(unsafe { stat64(p.as_ptr(), &mut st) })?;
++            bb10_utimes(p, times, &st)
++        }
+         target_vendor = "apple" => {
+             // Apple platforms use setattrlist which supports setting times on symlinks
+             let ta = TimesAttrlist::from_times(&times)?;
+diff -ruN a/library/std/src/sys/net/connection/socket/unix.rs b/library/std/src/sys/net/connection/socket/unix.rs
+--- a/library/std/src/sys/net/connection/socket/unix.rs
++++ b/library/std/src/sys/net/connection/socket/unix.rs
+@@ -75,7 +75,7 @@
+                 target_os = "netbsd",
+                 target_os = "openbsd",
+                 target_os = "cygwin",
+-                target_os = "nto",
++                all(target_os = "nto", not(target_env = "nto66bb")),
+                 target_os = "qnx",
+                 target_os = "solaris",
+             ) => {
+@@ -128,7 +128,7 @@
+                     target_os = "netbsd",
+                     target_os = "openbsd",
+                     target_os = "cygwin",
+-                    target_os = "nto",
++                    all(target_os = "nto", not(target_env = "nto66bb")),
+                     target_os = "qnx",
+                 ) => {
+                     // Like above, set cloexec atomically
+diff -ruN a/library/std/src/sys/pal/unix/time.rs b/library/std/src/sys/pal/unix/time.rs
+--- a/library/std/src/sys/pal/unix/time.rs
++++ b/library/std/src/sys/pal/unix/time.rs
+@@ -18,8 +18,8 @@
+ // `libc::pthread_cond_timedwait`.
+ #[cfg(any(target_os = "nto", target_os = "qnx"))]
+ pub(in crate::sys) const TIMESPEC_MAX_CAPPED: libc::timespec = libc::timespec {
+-    tv_sec: (u64::MAX / NSEC_PER_SEC) as i64,
+-    tv_nsec: (u64::MAX % NSEC_PER_SEC) as i64,
++    tv_sec: (u64::MAX / NSEC_PER_SEC) as libc::time_t,
++    tv_nsec: (u64::MAX % NSEC_PER_SEC) as libc::c_long,
+ };
+ 
+ #[derive(Copy, Clone, PartialEq, Eq, PartialOrd, Ord, Debug, Hash)]

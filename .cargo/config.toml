@@ -1,0 +1,27 @@
+[unstable]
+json-target-spec = true
+build-std = ["std", "panic_abort"]
+
+[build]
+target = "targets/armv7-unknown-nto-bb10.json"
+
+[target.armv7-unknown-nto-bb10]
+linker = "scripts/bb10-linker.sh"
+
+# build-std resolves libc from crates.io unless patched to the rust-src vendor copy.
+[patch.crates-io]
+libc = { path = ".work/rust-src/library/vendor/libc-0.2.191" }
+# BB10 fixes for crates.io crates, prepared by scripts/prepare-crates.sh.
+mio = { path = ".work/crates/mio-1.2.6" }
+socket2 = { path = ".work/crates/socket2-0.6.7" }
+ring = { path = ".work/crates/ring-0.17.14" }
+
+# C/asm in build scripts (cc-rs: ring, ...) compiles with bb10-cc and archives with llvm-ar.
+[env]
+CC_armv7_unknown_nto_bb10 = { value = "scripts/bb10-cc.sh", relative = true }
+AR_armv7_unknown_nto_bb10 = { value = "scripts/bb10-ar.sh", relative = true }
+# cc-rs adds qcc `-V` flags for every nto target and fails for arm ("Unknown architecture
+# for Neutrino QNX"). Turn its default flags off and pass the needed ones explicitly.
+# Note: CRATE_CC_NO_DEFAULTS is not per target; it also applies to host C builds.
+CRATE_CC_NO_DEFAULTS = "1"
+CFLAGS_armv7_unknown_nto_bb10 = "-O2 -fPIC -ffunction-sections -fdata-sections"

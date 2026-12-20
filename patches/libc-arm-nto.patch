@@ -1,0 +1,468 @@
+diff -ruN a/library/vendor/libc-0.2.191/src/unix/mod.rs b/library/vendor/libc-0.2.191/src/unix/mod.rs
+--- a/library/vendor/libc-0.2.191/src/unix/mod.rs
++++ b/library/vendor/libc-0.2.191/src/unix/mod.rs
+@@ -1082,9 +1082,11 @@
+     )]
+     pub fn rewinddir(dirp: *mut crate::DIR);
+ 
++    #[cfg(not(all(target_os = "nto", target_env = "nto66bb")))]
+     pub fn fchmodat(dirfd: c_int, pathname: *const c_char, mode: mode_t, flags: c_int) -> c_int;
+     pub fn fchown(fd: c_int, owner: crate::uid_t, group: crate::gid_t) -> c_int;
+     #[cfg(not(target_os = "l4re"))]
++    #[cfg(not(all(target_os = "nto", target_env = "nto66bb")))]
+     pub fn fchownat(
+         dirfd: c_int,
+         pathname: *const c_char,
+@@ -1092,6 +1094,7 @@
+         group: crate::gid_t,
+         flags: c_int,
+     ) -> c_int;
++    #[cfg(not(all(target_os = "nto", target_env = "nto66bb")))]
+     #[cfg_attr(gnu_file_offset_bits64, link_name = "openat64")]
+     pub fn openat(dirfd: c_int, pathname: *const c_char, flags: c_int, ...) -> c_int;
+     #[cfg_attr(
+@@ -1108,9 +1111,11 @@
+         link_name = "fstatat64"
+     )]
+     #[cfg(not(target_os = "l4re"))]
++    #[cfg(not(all(target_os = "nto", target_env = "nto66bb")))]
+     #[cfg_attr(musl_redir_time64, link_name = "__fstatat_time64")]
+     pub fn fstatat(dirfd: c_int, pathname: *const c_char, buf: *mut stat, flags: c_int) -> c_int;
+     #[cfg(not(target_os = "l4re"))]
++    #[cfg(not(all(target_os = "nto", target_env = "nto66bb")))]
+     pub fn linkat(
+         olddirfd: c_int,
+         oldpath: *const c_char,
+@@ -1119,8 +1124,10 @@
+         flags: c_int,
+     ) -> c_int;
+     #[cfg(not(target_os = "l4re"))]
++    #[cfg(not(all(target_os = "nto", target_env = "nto66bb")))]
+     pub fn mkdirat(dirfd: c_int, pathname: *const c_char, mode: mode_t) -> c_int;
+     #[cfg(not(target_os = "l4re"))]
++    #[cfg(not(all(target_os = "nto", target_env = "nto66bb")))]
+     pub fn renameat(
+         olddirfd: c_int,
+         oldpath: *const c_char,
+@@ -1128,8 +1135,10 @@
+         newpath: *const c_char,
+     ) -> c_int;
+     #[cfg(not(target_os = "l4re"))]
++    #[cfg(not(all(target_os = "nto", target_env = "nto66bb")))]
+     pub fn symlinkat(target: *const c_char, newdirfd: c_int, linkpath: *const c_char) -> c_int;
+     #[cfg(not(target_os = "l4re"))]
++    #[cfg(not(all(target_os = "nto", target_env = "nto66bb")))]
+     pub fn unlinkat(dirfd: c_int, pathname: *const c_char, flags: c_int) -> c_int;
+ 
+     pub fn access(path: *const c_char, amode: c_int) -> c_int;
+@@ -2320,6 +2329,7 @@
+ cfg_if! {
+     if #[cfg(any(target_os = "nto", target_os = "qnx"))] {
+         extern "C" {
++            #[cfg(not(all(target_os = "nto", target_env = "nto66bb")))]
+             pub fn readlinkat(
+                 dirfd: c_int,
+                 pathname: *const c_char,
+diff -ruN a/library/vendor/libc-0.2.191/src/unix/nto/arch/arm.rs b/library/vendor/libc-0.2.191/src/unix/nto/arch/arm.rs
+--- a/library/vendor/libc-0.2.191/src/unix/nto/arch/arm.rs
++++ b/library/vendor/libc-0.2.191/src/unix/nto/arch/arm.rs
+@@ -0,0 +1,59 @@
++//! Definitions specific to QNX nto on ARM (BB10.3.3 / QNX 6.6).
++//!
++//! This module applies to:
++//!
++//! * `armv7-unknown-nto-bb10` (`target_env = "nto66bb"`)
++//!
++//! Layouts match NDK 10.3.1 headers compiled by `bb10-cc` with default flags.
++
++use crate::prelude::*;
++
++// BB10 ARM `char` is unsigned (`CHAR_MIN` is 0). rustc's ARM `c_char` is already `u8`,
++// so `c_char` needs no override here.
++
++pub type wchar_t = u32;
++/// BB10 `time_t` is `_Uint32t`.
++pub type time_t = u32;
++
++// `pthread_t` and `pthread_key_t` are 32-bit `int` on BB10 ARM. `nto/mod.rs` already
++// defines both as `c_int`. errno is read through `__get_errno_ptr`, as on every nto.
++
++s! {
++    pub struct arm_cpu_registers {
++        pub gpr: [u32; 16],
++        pub spsr: u32,
++    }
++
++    /// VFP register file (`ARM_FPU_REGISTERS`). Size 272, align 8.
++    #[repr(align(8))]
++    pub struct arm_fpu_registers {
++        pub reg: [u64; 32],
++        pub fpscr: u32,
++        pub fpexc: u32,
++        pub fpinst: u32,
++        pub fpinst2: u32,
++    }
++
++    /// `mcontext_t`: `ARM_CPU_REGISTERS` plus `ARM_FPU_REGISTERS`.
++    /// `cpu` is 68 bytes; `fpu` starts at offset 72.
++    pub struct mcontext_t {
++        pub cpu: crate::arm_cpu_registers,
++        pub fpu: crate::arm_fpu_registers,
++    }
++
++    pub struct stack_t {
++        pub ss_sp: *mut c_void,
++        pub ss_size: size_t,
++        pub ss_flags: c_int,
++    }
++
++    /// `jmp_buf` is `struct _jmp_buf[1]`. `__JMPBUFSIZE` is 64, align `double`.
++    #[repr(align(8))]
++    pub struct jmp_buf {
++        pub __savearea: [c_uint; 64],
++        pub __flg: c_int,
++        pub __msk: [c_long; 2],
++    }
++}
++
++pub type sigjmp_buf = jmp_buf;
+diff -ruN a/library/vendor/libc-0.2.191/src/unix/nto/arch/mod.rs b/library/vendor/libc-0.2.191/src/unix/nto/arch/mod.rs
+--- a/library/vendor/libc-0.2.191/src/unix/nto/arch/mod.rs
++++ b/library/vendor/libc-0.2.191/src/unix/nto/arch/mod.rs
+@@ -7,6 +7,9 @@
+     } else if #[cfg(target_arch = "aarch64")] {
+         mod aarch64;
+         pub use self::aarch64::*;
++    } else if #[cfg(target_arch = "arm")] {
++        mod arm;
++        pub use self::arm::*;
+     } else {
+         panic!("Unsupported arch");
+     }
+diff -ruN a/library/vendor/libc-0.2.191/src/unix/nto/mod.rs b/library/vendor/libc-0.2.191/src/unix/nto/mod.rs
+--- a/library/vendor/libc-0.2.191/src/unix/nto/mod.rs
++++ b/library/vendor/libc-0.2.191/src/unix/nto/mod.rs
+@@ -68,14 +68,27 @@
+ pub type blksize_t = u32;
+ pub type suseconds_t = i32;
+ 
+-pub type ino_t = u64;
+-pub type off_t = i64;
+-pub type blkcnt_t = u64;
+-pub type msgqnum_t = u64;
+-pub type msglen_t = u64;
+-pub type fsblkcnt_t = u64;
+-pub type fsfilcnt_t = u64;
+-pub type rlim_t = u64;
++cfg_if! {
++    if #[cfg(all(target_os = "nto", target_arch = "arm"))] {
++        pub type ino_t = u32;
++        pub type off_t = i32;
++        pub type blkcnt_t = u32;
++        pub type msgqnum_t = u64;
++        pub type msglen_t = u64;
++        pub type fsblkcnt_t = u32;
++        pub type fsfilcnt_t = u32;
++        pub type rlim_t = c_ulong;
++    } else {
++        pub type ino_t = u64;
++        pub type off_t = i64;
++        pub type blkcnt_t = u64;
++        pub type msgqnum_t = u64;
++        pub type msglen_t = u64;
++        pub type fsblkcnt_t = u64;
++        pub type fsfilcnt_t = u64;
++        pub type rlim_t = u64;
++    }
++}
+ pub type posix_spawn_file_actions_t = *mut c_void;
+ pub type posix_spawnattr_t = crate::uintptr_t;
+ 
+@@ -104,6 +117,7 @@
+         d_reserved: Padding<u32>,
+     }
+ 
++    #[cfg(not(all(target_os = "nto", target_arch = "arm")))]
+     pub struct stat {
+         pub st_ino: crate::ino_t,
+         pub st_size: off_t,
+@@ -125,6 +139,29 @@
+         pub st_ctim: crate::timespec,
+     }
+ 
++    /// BB10.3.3 default `struct stat` (`__OFF_BITS__ == 32`, little-endian).
++    #[cfg(all(target_os = "nto", target_arch = "arm"))]
++    pub struct stat {
++        pub st_ino: crate::ino_t,
++        pub st_ino_hi: crate::ino_t,
++        pub st_size: off_t,
++        pub st_size_hi: off_t,
++        pub st_dev: crate::dev_t,
++        pub st_rdev: crate::dev_t,
++        pub st_uid: crate::uid_t,
++        pub st_gid: crate::gid_t,
++        pub st_mtime: crate::time_t,
++        pub st_atime: crate::time_t,
++        pub st_ctime: crate::time_t,
++        pub st_mode: mode_t,
++        pub st_nlink: crate::nlink_t,
++        pub st_blocksize: crate::blksize_t,
++        pub st_nblocks: i32,
++        pub st_blksize: crate::blksize_t,
++        pub st_blocks: crate::blkcnt_t,
++        pub st_blocks_hi: crate::blkcnt_t,
++    }
++
+     pub struct ip_mreq {
+         pub imr_multiaddr: in_addr,
+         pub imr_interface: in_addr,
+@@ -488,6 +525,7 @@
+         pub keepcost: size_t,
+     }
+ 
++    #[cfg(not(all(target_os = "nto", target_arch = "arm")))]
+     pub struct flock {
+         pub l_type: i16,
+         pub l_whence: i16,
+@@ -498,6 +536,19 @@
+         pub l_sysid: u32,
+     }
+ 
++    #[cfg(all(target_os = "nto", target_arch = "arm"))]
++    pub struct flock {
++        pub l_type: i16,
++        pub l_whence: i16,
++        pub l_zero1: i32,
++        pub l_start: off_t,
++        pub l_start_hi: off_t,
++        pub l_len: off_t,
++        pub l_len_hi: off_t,
++        pub l_pid: crate::pid_t,
++        pub l_sysid: u32,
++    }
++
+     pub struct statvfs {
+         pub f_bsize: c_ulong,
+         pub f_frsize: c_ulong,
+@@ -535,11 +586,19 @@
+         pub _aio_param: crate::__sched_param,
+     }
+ 
++    #[cfg(not(all(target_os = "nto", target_arch = "arm")))]
+     pub struct pthread_attr_t {
+         __data1: c_long,
+         __data2: [u8; 96],
+     }
+ 
++    /// BB10.3.3 `struct _thread_attr` is 76 bytes, align 4.
++    #[cfg(all(target_os = "nto", target_arch = "arm"))]
++    pub struct pthread_attr_t {
++        __data1: c_long,
++        __data2: [u8; 72],
++    }
++
+     pub struct ipc_perm {
+         pub uid: crate::uid_t,
+         pub gid: crate::gid_t,
+@@ -635,6 +694,7 @@
+         pub bfl_list: *mut c_uint,
+     }
+ 
++    #[cfg(not(all(target_os = "nto", target_arch = "arm")))]
+     pub struct dl_phdr_info {
+         pub dlpi_addr: crate::Elf64_Addr,
+         pub dlpi_name: *const c_char,
+@@ -642,6 +702,14 @@
+         pub dlpi_phnum: crate::Elf64_Half,
+     }
+ 
++    #[cfg(all(target_os = "nto", target_arch = "arm"))]
++    pub struct dl_phdr_info {
++        pub dlpi_addr: crate::Elf32_Addr,
++        pub dlpi_name: *const c_char,
++        pub dlpi_phdr: *const crate::Elf32_Phdr,
++        pub dlpi_phnum: crate::Elf32_Half,
++    }
++
+     #[repr(align(8))]
+     pub struct ucontext_t {
+         pub uc_link: *mut ucontext_t,
+@@ -679,9 +747,22 @@
+         pub sigev_value: crate::sigval,
+         __sigev_un2: usize, // union
+     }
++    #[cfg(not(all(target_os = "nto", target_arch = "arm")))]
++    pub struct dirent {
++        pub d_ino: crate::ino_t,
++        pub d_offset: off_t,
++        pub d_reclen: c_short,
++        pub d_namelen: c_short,
++        pub d_name: [c_char; 1], // flex array
++    }
++
++    /// BB10.3.3 default `struct dirent` (`__OFF_BITS__ == 32`, little-endian).
++    #[cfg(all(target_os = "nto", target_arch = "arm"))]
+     pub struct dirent {
+         pub d_ino: crate::ino_t,
++        pub d_ino_hi: crate::ino_t,
+         pub d_offset: off_t,
++        pub d_offset_hi: off_t,
+         pub d_reclen: c_short,
+         pub d_namelen: c_short,
+         pub d_name: [c_char; 1], // flex array
+@@ -777,7 +858,13 @@
+ }
+ 
+ pub const _SYSNAME_SIZE: usize = 256 + 1;
+-pub const RLIM_INFINITY: crate::rlim_t = 0xfffffffffffffffd;
++cfg_if! {
++    if #[cfg(all(target_os = "nto", target_arch = "arm"))] {
++        pub const RLIM_INFINITY: crate::rlim_t = 0x7fffffff;
++    } else {
++        pub const RLIM_INFINITY: crate::rlim_t = 0xfffffffffffffffd;
++    }
++}
+ pub const O_LARGEFILE: c_int = 0o0100000;
+ 
+ // intentionally not public, only used for fd_set
+@@ -808,6 +895,8 @@
+ pub const F_GETFL: c_int = 3;
+ pub const F_SETFL: c_int = 4;
+ 
++// BB10 `fcntl.h` has no F_DUPFD_CLOEXEC; command 5 is undefined there.
++#[cfg(not(all(target_os = "nto", target_arch = "arm")))]
+ pub const F_DUPFD_CLOEXEC: c_int = 5;
+ 
+ pub const SIGTRAP: c_int = 5;
+@@ -1053,6 +1142,8 @@
+ pub const POSIX_FADV_SEQUENTIAL: c_int = 1;
+ pub const POSIX_FADV_WILLNEED: c_int = 3;
+ 
++// BB10 headers define no AT_FDCWD and libc.so.3 exports no `*at` function.
++#[cfg(not(all(target_os = "nto", target_env = "nto66bb")))]
+ pub const AT_FDCWD: c_int = -100;
+ pub const AT_EACCESS: c_int = 0x0001;
+ pub const AT_SYMLINK_NOFOLLOW: c_int = 0x0002;
+@@ -1181,7 +1272,8 @@
+ 
+ pub const LOG_NFACILITIES: c_int = 24;
+ 
+-pub const SEM_FAILED: *mut crate::sem_t = 0xFFFFFFFFFFFFFFFF as *mut sem_t;
++// `(sem_t *)-1`. Written as `!0` so it does not overflow `usize` on 32-bit ARM.
++pub const SEM_FAILED: *mut crate::sem_t = !0usize as *mut sem_t;
+ 
+ pub const AI_PASSIVE: c_int = 0x00000001;
+ pub const AI_CANONNAME: c_int = 0x00000002;
+@@ -1733,7 +1825,13 @@
+ pub const O_TRUNC: c_int = 0o001000;
+ pub const O_CLOEXEC: c_int = 0o020000;
+ pub const O_DIRECTORY: c_int = 0o4000000;
+-pub const O_ACCMODE: c_int = 0o000007;
++cfg_if! {
++    if #[cfg(all(target_os = "nto", target_arch = "arm"))] {
++        pub const O_ACCMODE: c_int = 0o000003;
++    } else {
++        pub const O_ACCMODE: c_int = 0o000007;
++    }
++}
+ pub const O_APPEND: c_int = 0o000010;
+ pub const O_CREAT: c_int = 0o000400;
+ pub const O_EXCL: c_int = 0o002000;
+@@ -1752,6 +1850,8 @@
+ pub const SOCK_DGRAM: c_int = 2;
+ pub const SOCK_RAW: c_int = 3;
+ pub const SOCK_RDM: c_int = 4;
++// BB10 `sys/socket.h` does not define SOCK_CLOEXEC. Do not emit the QNX 7 value.
++#[cfg(not(all(target_os = "nto", target_arch = "arm")))]
+ pub const SOCK_CLOEXEC: c_int = 0x10000000;
+ 
+ pub const SA_SIGINFO: c_int = 0x0002;
+@@ -1788,11 +1888,23 @@
+ pub const POLLWRNORM: c_short = crate::POLLOUT;
+ pub const POLLWRBAND: c_short = 0x0010;
+ 
+-pub const F_SETLK: c_int = 106;
+-pub const F_SETLKW: c_int = 107;
+-pub const F_ALLOCSP: c_int = 110;
+-pub const F_FREESP: c_int = 111;
+-pub const F_GETLK: c_int = 114;
++cfg_if! {
++    // BB10 default `__OFF_BITS__ == 32`: the 32-bit `flock` pairs with these commands.
++    // 106/107/110/111/114 are the `*64` commands there.
++    if #[cfg(all(target_os = "nto", target_arch = "arm"))] {
++        pub const F_SETLK: c_int = 6;
++        pub const F_SETLKW: c_int = 7;
++        pub const F_ALLOCSP: c_int = 10;
++        pub const F_FREESP: c_int = 11;
++        pub const F_GETLK: c_int = 14;
++    } else {
++        pub const F_SETLK: c_int = 106;
++        pub const F_SETLKW: c_int = 107;
++        pub const F_ALLOCSP: c_int = 110;
++        pub const F_FREESP: c_int = 111;
++        pub const F_GETLK: c_int = 114;
++    }
++}
+ 
+ pub const F_RDLCK: c_int = 1;
+ pub const F_WRLCK: c_int = 2;
+@@ -2474,7 +2586,10 @@
+ // functions are provided by libregex.
+ // In QNX <=7.0, libregex functions were included in libc itself.
+ #[link(name = "socket")]
+-#[cfg_attr(not(target_env = "nto70"), link(name = "regex"))]
++#[cfg_attr(
++    not(any(target_env = "nto70", target_env = "nto66bb")),
++    link(name = "regex")
++)]
+ // `inotify_*` functions are provided by `fsnotify` on QNX 8.0
+ #[cfg_attr(target_os = "qnx", link(name = "fsnotify"))]
+ extern "C" {
+@@ -2483,7 +2598,9 @@
+     pub fn fdatasync(fd: c_int) -> c_int;
+     pub fn getpriority(which: c_int, who: crate::id_t) -> c_int;
+     pub fn setpriority(which: c_int, who: crate::id_t, prio: c_int) -> c_int;
++    #[cfg(not(all(target_os = "nto", target_env = "nto66bb")))]
+     pub fn mkfifoat(dirfd: c_int, pathname: *const c_char, mode: mode_t) -> c_int;
++    #[cfg(not(all(target_os = "nto", target_env = "nto66bb")))]
+     pub fn mknodat(__fd: c_int, pathname: *const c_char, mode: mode_t, dev: crate::dev_t) -> c_int;
+ 
+     pub fn clock_getres(clk_id: crate::clockid_t, tp: *mut crate::timespec) -> c_int;
+@@ -2500,9 +2617,20 @@
+     pub fn setgroups(ngroups: c_int, ptr: *const crate::gid_t) -> c_int;
+ 
+     pub fn posix_fadvise(fd: c_int, offset: off_t, len: off_t, advise: c_int) -> c_int;
++    /// `sys/iomgr.h`: write the path of `fd` into `path`; returns its length.
++    pub fn iofdinfo(
++        fd: c_int,
++        flags: c_uint,
++        info: *mut c_void,
++        path: *mut c_char,
++        maxlen: c_int,
++    ) -> c_int;
++    // BB10 libc.so.3 has no `futimens`; std emulates it with `iofdinfo` + `utimes`.
++    #[cfg(not(all(target_os = "nto", target_env = "nto66bb")))]
+     pub fn futimens(fd: c_int, times: *const crate::timespec) -> c_int;
+     pub fn nl_langinfo(item: crate::nl_item) -> *mut c_char;
+ 
++    #[cfg(not(all(target_os = "nto", target_env = "nto66bb")))]
+     pub fn utimensat(
+         dirfd: c_int,
+         path: *const c_char,
+@@ -2869,6 +2997,7 @@
+         newfd: c_int,
+     ) -> c_int;
+     pub fn popen(command: *const c_char, mode: *const c_char) -> *mut crate::FILE;
++    #[cfg(not(all(target_os = "nto", target_env = "nto66bb")))]
+     pub fn faccessat(dirfd: c_int, pathname: *const c_char, mode: c_int, flags: c_int) -> c_int;
+     pub fn inotify_rm_watch(fd: c_int, wd: c_int) -> c_int;
+     pub fn inotify_init() -> c_int;
+@@ -3086,7 +3215,7 @@
+ // Things that are network-stack specific
+ 
+ cfg_if! {
+-    if #[cfg(any(target_env = "nto70", target_env = "nto71"))] {
++    if #[cfg(any(target_env = "nto70", target_env = "nto71", target_env = "nto66bb"))] {
+         mod io_pkt;
+         pub use self::io_pkt::*;
+     } else if #[cfg(any(target_env = "nto71_iosock", target_os = "qnx"))] {
