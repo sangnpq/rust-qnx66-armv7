@@ -265,6 +265,17 @@ On the Q10 the packaged helper path is:
 
 SSH in and run that path once to confirm the packaged bits match `dist/hello-std`.
 
+## Contributing: GitHub flow
+
+`main` changes only through pull requests. Branch protection on GitHub refuses direct pushes, force pushes and deleting `main`, for admins too. A pull request needs no approval but must have every review conversation resolved.
+
+```bash
+git config core.hooksPath .githooks   # once per clone: pre-push refuses main locally
+git switch -c <topic>
+git push -u origin <topic>
+gh pr create --base main
+```
+
 ## Layout
 
 | Path | Role |
@@ -289,6 +300,7 @@ SSH in and run that path once to confirm the packaged bits match `dist/hello-std
 | `checks/tls-tests/` | Runtime tests for `ring` (RFC / NIST vectors), `rustls` and `tokio-rustls` |
 | `checks/tls-tests/certs/` | Test PKI (`gen.sh` regenerates it; test-only keys) |
 | `scripts/run-tls-tests.sh` | Build `checks/tls-tests`, run it on a Q10 |
+| `.githooks/pre-push` | Refuses pushes to `main` (enable with `git config core.hooksPath .githooks`) |
 | `scripts/bb10-tool.sh` | Run a BB10 toolchain command on the host or in Docker |
 | `scripts/bb10-cc.sh`, `scripts/bb10-ar.sh` | C compiler and archiver for cc-rs build scripts (ring) |
 | `checks/mio-tests/` | Runtime tests for `mio` 1.x: poll, waker, TCP, UDP, Unix sockets, pipes |
