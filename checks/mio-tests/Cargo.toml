@@ -1,0 +1,14 @@
+[package]
+name = "mio-tests"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[[bin]]
+name = "mio-tests"
+path = "src/main.rs"
+
+[dependencies]
+mio = { version = "1", features = ["os-poll", "net", "os-ext"] }
+
+[workspace]

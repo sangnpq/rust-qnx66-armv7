@@ -1,0 +1,16 @@
+[package]
+name = "tokio-tests"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[[bin]]
+name = "tokio-tests"
+path = "src/main.rs"
+
+[dependencies]
+tokio = { version = "1", features = ["full"] }
+# tokio uses socket2 internally; the tests also call it directly (keepalive, try_clone).
+socket2 = { version = "0.6", features = ["all"] }
+
+[workspace]

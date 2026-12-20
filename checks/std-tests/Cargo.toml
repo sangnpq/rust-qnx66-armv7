@@ -1,0 +1,11 @@
+[package]
+name = "std-tests"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[[bin]]
+name = "std-tests"
+path = "src/main.rs"
+
+[workspace]

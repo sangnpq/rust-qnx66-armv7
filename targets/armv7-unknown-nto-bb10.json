@@ -1,0 +1,29 @@
+{
+  "abi": "eabi",
+  "arch": "arm",
+  "cpu": "cortex-a9",
+  "data-layout": "e-m:e-p:32:32-Fi8-i64:64-v128:64:128-a:0:32-n32-S64",
+  "dynamic-linking": true,
+  "env": "nto66bb",
+  "executables": true,
+  "features": "+v7,+vfp3d16,-neon,+strict-align",
+  "has-thread-local": false,
+  "linker": "scripts/bb10-linker.sh",
+  "linker-flavor": "gnu-cc",
+  "llvm-floatabi": "soft",
+  "llvm-target": "armv7-none-eabi",
+  "max-atomic-width": 64,
+  "metadata": {
+    "description": "ARMv7 BlackBerry BB10.3.3 QNX Neutrino, softfp"
+  },
+  "os": "nto",
+  "panic-strategy": "abort",
+  "position-independent-executables": true,
+  "relocation-model": "pic",
+  "static-position-independent-executables": true,
+  "target-c-int-width": 32,
+  "target-endian": "little",
+  "target-family": ["unix"],
+  "target-pointer-width": 32,
+  "vendor": "unknown"
+}

@@ -1,0 +1,18 @@
+[package]
+name = "getrandom-tests"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[[bin]]
+name = "getrandom-tests"
+path = "src/main.rs"
+
+# The three getrandom lines still in use across the ecosystem, plus rand (uses 0.3).
+[dependencies]
+getrandom02 = { package = "getrandom", version = "0.2" }
+getrandom03 = { package = "getrandom", version = "0.3" }
+getrandom04 = { package = "getrandom", version = "0.4" }
+rand = "0.9"
+
+[workspace]
