@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+# GitHub flow: main changes only through pull requests. Refuse to push to main
+# (and to delete it). GitHub branch protection enforces the same rule on the server;
+# this hook only fails earlier, before anything is sent.
+# Enable once per clone:  git config core.hooksPath .githooks
+set -euo pipefail
+
+protected="refs/heads/main"
+zero=$(git hash-object --stdin </dev/null | tr '[:xdigit:]' '0')
+
+while read -r local_ref local_oid remote_ref remote_oid; do
+  if [[ "$remote_ref" == "$protected" ]]; then
+    if [[ "$local_oid" == "$zero" ]]; then
+      what="delete"
+    else
+      what="push to"
+    fi
+    cat >&2 <<MSG
+pre-push: refusing to $what ${protected#refs/heads/} on $1.
+GitHub flow: create a branch, push it, and open a pull request:
+  git switch -c <topic>
+  git push -u origin <topic>
+  gh pr create --base main
+MSG
+    exit 1
+  fi
+done
+exit 0
